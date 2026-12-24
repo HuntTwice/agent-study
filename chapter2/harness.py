@@ -1,10 +1,11 @@
+from chapter2.plan_tools import register_plan_tools
 from travel_tools import read_document, search_web
 
 from registry import ToolRegistry, object_schema, TEXT
 from loop import agent_loop
 from model_client import call_model
-def create_registry(search_client):
-    registry = ToolRegistry(max_tools=8)
+def create_registry(search_client,output):
+    registry = ToolRegistry(max_tools=16)
     search_count = 0
 
     def search(query):
@@ -18,13 +19,14 @@ def create_registry(search_client):
                  object_schema(name=TEXT), read_document)
     registry.add("search_web", "搜索网页，返回标题、链接和摘要。",
                  object_schema(query={**TEXT, "maxLength": 200}), search)
+    register_plan_tools(registry,output)
     return registry
 
 
-def run_agent(messages, config, search_client):
-    registry = create_registry(search_client)
+def run_agent(messages, config, search_client,output):
+    registry = create_registry(search_client,output)
 
     def model(current):
         return call_model(current, config, registry.definitions())
 
-    return agent_loop(messages, model, registry.execute)
+    return agent_loop(messages, model, registry.execute,max_calls=10)
