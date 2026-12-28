@@ -8,8 +8,8 @@ import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 
 
-def create_registry(search_client, output):
-    registry = ToolRegistry(16)
+def create_registry(search_client, output,*,maps=False):
+    registry = ToolRegistry(32 if maps else 16)
     search_count = 0
 
     def search(query):
@@ -27,8 +27,8 @@ def create_registry(search_client, output):
     return registry
 
 @asynccontextmanager
-async def assemble(search_client, output, *, mcp=False):
-    registry = create_registry(search_client, output)
+async def assemble(search_client, output, *, mcp=False,maps=False):
+    registry = create_registry(search_client, output,maps=maps)
     async with AsyncExitStack() as stack:
         if mcp:
             from plugins.mcp_bridge import document_service
@@ -36,14 +36,17 @@ async def assemble(search_client, output, *, mcp=False):
         else:
             registry.add("read_document", "读取资料目录内的UTF-8文本文件，返回文件名和正文。",
                          object_schema(name=TEXT), read_document)
+        if maps:
+            from plugins.maps import map_service
+            await stack.enter_async_context(map_service(registry))
         yield registry
 
 
-async def run_agent(messages, config, search_client, output, *, mcp=False):
-    async with assemble(search_client, output, mcp=mcp) as registry:
+async def run_agent(messages, config, search_client, output, *, mcp=False,maps=False):
+    async with assemble(search_client, output, mcp=mcp,maps=maps) as registry:
         def model(current):
             return call_model(current, config, registry.definitions())
 
         return await asyncio.to_thread(
-            agent_loop, messages, model, registry.execute, 10,
+            agent_loop, messages, model, registry.execute, 20 if maps else 10,
         )

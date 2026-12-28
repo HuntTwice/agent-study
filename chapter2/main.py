@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
-from tavily import TavilyClient
+
 
 from harness import run_agent
 
@@ -32,6 +32,9 @@ TASK = (
     "读取 A.md 中的旅行偏好和 B.md 中的行程约束，搜索相关资料，为我安排杭州两日游。"
     "给出路线、交通建议、预算估算和需确认的事项，并附实际搜索所得的来源链接。将方案保存为 itinerary.md，再回读确认。"
 )
+ROUTE_TASK = ("查询杭州龙翔桥地铁站、断桥残雪、平湖秋月的准确地点，按这个顺序查询两段步行路线。"
+        "列出各段起终点、距离、预计时间和总距离，标明数据来源。保存 itinerary.md 并回读。"
+        "只使用地图与文件工具，不查网页，不需要读取 A.md、B.md。")
 SYSTEM = (
     "你是旅行规划助手。先读取用户指定的资料，再按偏好与约束搜索。"
     "搜索最多 4 次，优先查官方资料，不把用户私人信息放入搜索关键词。"
@@ -45,16 +48,27 @@ SYSTEM = (
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mcp",action="store_true",help="通过独立的 MCP 资料服务读取资料")
+    parser.add_argument("--maps",action="store_true",help="接入高德地图")
     args = parser.parse_args()
     config = load_config()
-    search_client = TavilyClient(api_key=config["TAVILY_API_KEY"])
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": TASK}]
+    search_client = None
+    system = SYSTEM
+    if args.maps:
+        system = ("你是旅行规划助手。先搜索地点，用 POI ID 查询详情，核对入口后再按坐标规划步行路线。"
+                  "核对业务状态、距离和时间单位，区分估计与承诺。不要编造路线数据。"
+                  "写入前读取行程版本，保存后回读。")
+    else:
+        from tavily import TavilyClient
+        search_client = TavilyClient(api_key=config["TAVILY_API_KEY"])
+
+    task = ROUTE_TASK if args.maps else TASK
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
 
     output = ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output.mkdir(parents=True)
     print("本次输出目录：", output)
     try:
-        answer = asyncio.run(run_agent(messages,config,search_client,output,mcp=args.mcp))
+        answer = asyncio.run(run_agent(messages,config,search_client,output,mcp=args.mcp,maps=args.maps))
         # answer = run_agent(messages, config, search_client,output)
         (output / "answer.md").write_text(answer, encoding="utf-8")
         print(answer)
