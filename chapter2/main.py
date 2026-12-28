@@ -1,3 +1,5 @@
+import argparse
+import asyncio
 import json
 import os
 from datetime import datetime
@@ -41,6 +43,9 @@ SYSTEM = (
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mcp",action="store_true",help="通过独立的 MCP 资料服务读取资料")
+    args = parser.parse_args()
     config = load_config()
     search_client = TavilyClient(api_key=config["TAVILY_API_KEY"])
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": TASK}]
@@ -49,9 +54,13 @@ def main():
     output.mkdir(parents=True)
     print("本次输出目录：", output)
     try:
-        answer = run_agent(messages, config, search_client,output)
+        answer = asyncio.run(run_agent(messages,config,search_client,output,mcp=args.mcp))
+        # answer = run_agent(messages, config, search_client,output)
         (output / "answer.md").write_text(answer, encoding="utf-8")
         print(answer)
+    # except Exception as exc:
+    #     # 远程服务异常可能包含请求地址，避免直接输出。
+    #     raise SystemExit(f"运行停止（{type(exc).__name__}）。请检查本次 messages.json。") from None
     finally:
         # 正常结束或发生错误时，都保留已经发生的请求与反馈。
         (output / "messages.json").write_text(
