@@ -50,7 +50,7 @@ def register_remote(registry, session, definitions):
 async def map_service(registry):
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
-    key = os.getenv("AMP_API_KEY","").strip()
+    key = os.getenv("AMAP_API_KEY","").strip()
     if not key:
         raise ValueError("请在.env文件中填写 AMAP_API_KEY，申请方式见地图服务配置.md")
     url = "https://mcp.amap.com/mcp?key=" + quote(key, safe="")
