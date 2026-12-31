@@ -23,7 +23,8 @@ def call_model(messages, config, tools):
     print("正在调用模型……")
     try:
         with build_opener(NoRedirect).open(request, timeout=45) as response:
-            choice = json.load(response)["choices"][0]
+            data = json.load(response)
+            choice = data["choices"][0]
     except HTTPError as exc:
         raise RuntimeError(f"模型接口返回 HTTP {exc.code}，请检查服务配置与额度。") from None
     except URLError:
@@ -31,4 +32,4 @@ def call_model(messages, config, tools):
     # 被截断或被服务拒绝的输出不能当作正常完成。
     if choice.get("finish_reason") not in ("stop", "tool_calls"):
         raise RuntimeError("模型输出未正常结束，请检查服务返回。")
-    return choice["message"]
+    return choice["message"],data.get("usage")

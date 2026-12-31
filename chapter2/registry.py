@@ -9,7 +9,7 @@ class ToolRegistry:
         self.call_count = 0
         self.max_tools = max_tools
         self.events = []
-        self.visible = None
+        self.visible = None #None表示提供全部，集合表示本轮已加载的工具
 
     def add(self, name, description, parameters, handler):
         if name in self.tools:

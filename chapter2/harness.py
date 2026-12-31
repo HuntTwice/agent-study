@@ -6,9 +6,9 @@ from loop import agent_loop
 from model_client import call_model
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
+import json
 
-
-def create_registry(search_client, output,*,maps=False):
+def create_registry(search_client, output, *, maps=False):
     registry = ToolRegistry(32 if maps else 16)
     search_count = 0
 
@@ -26,9 +26,10 @@ def create_registry(search_client, output,*,maps=False):
     register_plan_tools(registry, output)
     return registry
 
+
 @asynccontextmanager
-async def assemble(search_client, output, *, mcp=False,maps=False,skill=False):
-    registry = create_registry(search_client, output,maps=maps)
+async def assemble(search_client, output, *, mcp=False, maps=False, skill=False, discovery=False):
+    registry = create_registry(search_client, output, maps=maps)
     hint = ""
     if skill:
         from plugins.skill import register_skill
@@ -43,15 +44,26 @@ async def assemble(search_client, output, *, mcp=False,maps=False,skill=False):
         if maps:
             from plugins.maps import map_service
             await stack.enter_async_context(map_service(registry))
-        yield registry,hint
+        if discovery:
+            from plugins.discovery import register_discovery
+            hint = (hint + "\n" + register_discovery(registry).strip())
+        yield registry, hint
 
 
-async def run_agent(messages, config, search_client, output, *, mcp=False,maps=False,skill=False):
-    async with assemble(search_client, output, mcp=mcp,maps=maps,skill=skill) as (registry,hint):
+async def run_agent(messages, config, search_client, output, *, mcp=False, maps=False, skill=False, discovery=False):
+    async with assemble(search_client, output, mcp=mcp, maps=maps, skill=skill, discovery=discovery) as (registry,
+                                                                                                         hint):
         if hint:
-            messages[0]["content"] += "\n"+hint
+            messages[0]["content"] += "\n" + hint
+
         def model(current):
-            return call_model(current, config, registry.definitions())
+            tools = registry.definitions()
+            with (output / "requests.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({"messages": current, "tools": tools}, ensure_ascii=False) + "\n")
+            reply, usage = call_model(current, config, tools)
+            with (output / "usage.jsonl").open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(usage, ensure_ascii=False) + "\n")
+            return reply
 
         return await asyncio.to_thread(
             agent_loop, messages, model, registry.execute, 20 if maps else 10,

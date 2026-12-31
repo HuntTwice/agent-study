@@ -44,7 +44,7 @@ SYSTEM = (
     "预算合计与分项一致，保留返程约束。写入前读取行程版本，保存后回读。"
 )
 
-def run_once(args,config,output,task,*,skill):
+def run_once(args,config,output,task,*,skill,discovery=False):
     search_client = None
     system = SYSTEM
     if args.maps:
@@ -59,7 +59,7 @@ def run_once(args,config,output,task,*,skill):
     output.mkdir(parents=True)
     print("本次输出目录：", output)
     try:
-        answer = asyncio.run(run_agent(messages, config, search_client, output, mcp=args.mcp, maps=args.maps,skill=skill))
+        answer = asyncio.run(run_agent(messages, config, search_client, output, mcp=args.mcp, maps=args.maps,skill=skill,discovery=discovery))
         # answer = run_agent(messages, config, search_client,output)
         (output / "answer.md").write_text(answer, encoding="utf-8")
         print(answer)
@@ -82,13 +82,25 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--skill", action="store_true", help="提供 travel-plan 指南，按需加载")
     mode.add_argument("--compare-skill", action="store_true", help="实验2-4：用相同地图任务对照两组行程")
+    parser.add_argument("--discovery",action="store_true",help="按需发现并加载工具定义")
+    mode.add_argument("--compare-discovery",action="store_true",help="实验 2-5：对照全量提供与按需发现")
     parser.add_argument("--task",help="替换本次任务")
     args = parser.parse_args()
-    if args.compare_skill:
+    if args.discovery and (args.compare_skill or args.compare_discovery):
+        parser.error("对照实验会固定两组工具的可见范围，请单独使用对照选项。")
+    if args.compare_skill or args.compare_discovery:
         args.maps = True
     config = load_config(args.maps)
     output = ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    if args.compare_skill:
+
+
+    if args.compare_discovery:
+        task = args.task or CHECK_TASK
+        full = run_once(args, config, output / "full", task, skill=True)
+        demand = run_once(args, config, output / "on_demand", task, skill=True, discovery=True)
+        if not (full and demand):
+            raise SystemExit("对照未完成，请分别核对两组记录。")
+    elif args.compare_skill:
         task = args.task or CHECK_TASK
         baseline = run_once(args,config,output/"baseline",task,skill=False)
         guided = run_once(args,config,output/"guided",task,skill=True)
@@ -97,7 +109,7 @@ def main():
 
     else:
         task = args.task or (ROUTE_TASK if args.maps else TASK)
-        if not run_once(args,config,output,task,skill=args.skill):
+        if not run_once(args,config,output,task,skill=args.skill,discovery=args.discovery):
             raise SystemExit(1)
 
 
